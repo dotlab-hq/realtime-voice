@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { getDB } from "@/db";
+import { config } from "@/config";
 import { calls as callsTable } from "@/db/schema";
 
 const calls = new Hono();
@@ -46,7 +47,7 @@ calls.post("/:call_id/accept", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const db = getDB();
 
-  const model = body.model ?? "gpt-4o-realtime-preview";
+  const model = body.model ?? config.DEFAULT_MODEL;
   const sessionId = `sess_${Date.now()}`;
 
   // Upsert the call record

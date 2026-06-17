@@ -14,27 +14,44 @@ const app = new Hono();
 app.use("*", logger());
 app.use("*", cors());
 
+// Auth middleware — only active when AUTH_SECRET is set
+if (config.AUTH_SECRET) {
+  app.use("*", async (c, next) => {
+    // Skip auth for health check
+    if (c.req.path === "/health") return next();
+
+    const authHeader = c.req.header("Authorization");
+    if (!authHeader || authHeader !== `Bearer ${config.AUTH_SECRET}`) {
+      return c.json({ error: "Unauthorized — missing or invalid Authorization header" }, 401);
+    }
+    return next();
+  });
+}
+
 app.get("/health", (c) => c.json({ status: "ok" }));
 
 // Shared WebSocket handler factory
-const realtimeWs = upgradeWebSocket((c) => ({
-  onOpen(_event, ws) {
-    wsUpgradeHandler.open(ws);
-  },
-  onMessage(event, ws) {
-    const data =
-      typeof event.data === "string"
-        ? event.data
-        : new TextDecoder().decode(event.data as ArrayBuffer);
-    wsUpgradeHandler.message(ws, data);
-  },
-  onClose(_event, ws) {
-    wsUpgradeHandler.close(ws);
-  },
-  onError(event, ws) {
-    wsUpgradeHandler.error(ws, event);
-  },
-}));
+const realtimeWs = upgradeWebSocket((c) => {
+  const reqUrl = c.req.url;
+  return {
+    onOpen(_event, ws) {
+      wsUpgradeHandler.open(ws, { url: reqUrl });
+    },
+    onMessage(event, ws) {
+      const data =
+        typeof event.data === "string"
+          ? event.data
+          : new TextDecoder().decode(event.data as ArrayBuffer);
+      wsUpgradeHandler.message(ws, data);
+    },
+    onClose(_event, ws) {
+      wsUpgradeHandler.close(ws);
+    },
+    onError(event, ws) {
+      wsUpgradeHandler.error(ws, event);
+    },
+  };
+});
 
 // WebSocket endpoints — both /v1/realtime (OpenAI-compatible) and /realtime (short alias)
 app.get("/v1/realtime", realtimeWs);
@@ -52,6 +69,7 @@ const wss = new WebSocketServer({ noServer: true });
 
 serve({
   fetch: app.fetch,
+  port:8080,
   websocket: { server: wss },
 });
 
